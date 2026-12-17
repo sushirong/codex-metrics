@@ -1,0 +1,949 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Codex Metrics</title>
+    <style>
+      /*
+       * 面板样式说明：
+       * 1. 优先使用 Codex 桌面 App 注入的主题变量，缺失时回退到内置浅色/深色配色。
+       * 2. 采用自适应网格，既能在全局页面中横向铺开，也能在侧边栏中纵向排列。
+       */
+      :root {
+        color-scheme: light dark;
+        --panel-bg: var(--color-background-primary, #ffffff);
+        --panel-card: var(--color-background-secondary, #f6f8fa);
+        --panel-text: var(--color-text-primary, #1f2328);
+        --panel-muted: var(--color-text-secondary, #6b7280);
+        --panel-border: var(--color-border-subtle, #d0d7de);
+        --panel-track: rgba(127, 127, 127, 0.18);
+        --panel-accent: #2563eb;
+        --panel-good: #16a34a;
+        --panel-warn: #d97706;
+        --panel-bad: #dc2626;
+      }
+
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --panel-bg: var(--color-background-primary, #111827);
+        --panel-card: var(--color-background-secondary, #1f2937);
+        --panel-text: var(--color-text-primary, #f3f4f6);
+        --panel-muted: var(--color-text-secondary, #9ca3af);
+        --panel-border: var(--color-border-subtle, #374151);
+        --panel-track: rgba(255, 255, 255, 0.12);
+        --panel-accent: #60a5fa;
+        --panel-good: #4ade80;
+        --panel-warn: #fbbf24;
+        --panel-bad: #f87171;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          color-scheme: dark;
+          --panel-bg: var(--color-background-primary, #111827);
+          --panel-card: var(--color-background-secondary, #1f2937);
+          --panel-text: var(--color-text-primary, #f3f4f6);
+          --panel-muted: var(--color-text-secondary, #9ca3af);
+          --panel-border: var(--color-border-subtle, #374151);
+          --panel-track: rgba(255, 255, 255, 0.12);
+          --panel-accent: #60a5fa;
+          --panel-good: #4ade80;
+          --panel-warn: #fbbf24;
+          --panel-bad: #f87171;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: var(--panel-bg);
+        color: var(--panel-text);
+        font-family:
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          "Microsoft YaHei",
+          sans-serif;
+      }
+
+      .app {
+        min-height: 100vh;
+        padding: 14px 16px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .status-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--panel-muted);
+        box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 14%, transparent);
+        flex: 0 0 auto;
+      }
+
+      .status-dot.working {
+        background: var(--panel-good);
+        animation: pulse 1.4s ease-in-out infinite;
+      }
+
+      .status-dot.idle {
+        background: var(--panel-muted);
+      }
+
+      .status-dot.error {
+        background: var(--panel-bad);
+      }
+
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.45;
+        }
+      }
+
+      .brand-title {
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+      }
+
+      .status-text,
+      .thread-name {
+        color: var(--panel-muted);
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 260px;
+      }
+
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        flex: 1 1 360px;
+        justify-content: flex-end;
+      }
+
+      .model-chip {
+        display: inline-flex;
+        align-items: center;
+        max-width: 240px;
+        padding: 4px 8px;
+        border: 1px solid var(--panel-border);
+        border-radius: 999px;
+        color: var(--panel-muted);
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .thread-picker {
+        min-width: 0;
+        max-width: 300px;
+        flex: 1 1 180px;
+      }
+
+      .thread-picker select {
+        width: 100%;
+        height: 30px;
+        padding: 0 10px;
+        border: 1px solid var(--panel-border);
+        border-radius: 8px;
+        background: var(--panel-card);
+        color: var(--panel-text);
+        font-size: 12px;
+        outline: none;
+      }
+
+      .thread-picker select:focus-visible {
+        border-color: var(--panel-accent);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--panel-accent) 24%, transparent);
+      }
+
+      .metrics {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 10px;
+      }
+
+      .card {
+        min-width: 0;
+        padding: 11px 12px 12px;
+        border: 1px solid var(--panel-border);
+        border-radius: 12px;
+        background: var(--panel-card);
+      }
+
+      .card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 6px;
+      }
+
+      .card-label {
+        color: var(--panel-muted);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .card-mark {
+        color: var(--panel-muted);
+        font-size: 12px;
+        opacity: 0.75;
+      }
+
+      .card-value {
+        min-height: 28px;
+        font-size: 22px;
+        font-weight: 680;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.25;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .card-value.good {
+        color: var(--panel-good);
+      }
+
+      .card-value.warn {
+        color: var(--panel-warn);
+      }
+
+      .card-value.bad {
+        color: var(--panel-bad);
+      }
+
+      .card-sub {
+        min-height: 16px;
+        margin-top: 3px;
+        color: var(--panel-muted);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .bar {
+        height: 5px;
+        margin-top: 8px;
+        border-radius: 999px;
+        background: var(--panel-track);
+        overflow: hidden;
+      }
+
+      .bar > span {
+        display: block;
+        width: 0;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--panel-accent);
+        transition: width 0.25s ease;
+      }
+
+      .bar > span.good {
+        background: var(--panel-good);
+      }
+
+      .bar > span.warn {
+        background: var(--panel-warn);
+      }
+
+      .bar > span.bad {
+        background: var(--panel-bad);
+      }
+
+      .message {
+        padding: 9px 11px;
+        border: 1px solid var(--panel-border);
+        border-radius: 10px;
+        background: var(--panel-card);
+        color: var(--panel-muted);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .message.error {
+        color: var(--panel-bad);
+        border-color: color-mix(in srgb, var(--panel-bad) 45%, var(--panel-border));
+      }
+
+      .footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        color: var(--panel-muted);
+        font-size: 11px;
+      }
+
+      .hint {
+        text-align: right;
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      @media (max-width: 560px) {
+        .app {
+          padding: 12px;
+        }
+
+        .controls {
+          justify-content: flex-start;
+        }
+
+        .metrics {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .card-value {
+          font-size: 19px;
+        }
+
+        .hint {
+          text-align: left;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="app" id="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="status-dot" id="statusDot" aria-hidden="true"></span>
+          <span class="brand-title">Codex Metrics</span>
+          <span class="status-text" id="statusText">连接中</span>
+          <span class="thread-name" id="threadName">自动跟随最新会话</span>
+        </div>
+        <div class="controls">
+          <span class="model-chip" id="modelName" title="当前模型">--</span>
+          <label class="thread-picker">
+            <span class="sr-only">选择会话</span>
+            <select id="threadSelect" aria-label="选择要查看的会话">
+              <option value="">自动跟随最新会话</option>
+            </select>
+          </label>
+        </div>
+      </header>
+
+      <section class="metrics" aria-live="polite">
+        <article class="card">
+          <div class="card-head">
+            <span class="card-label">上下文</span>
+            <span class="card-mark" aria-hidden="true">◔</span>
+          </div>
+          <div class="card-value" id="contextValue">--</div>
+          <div class="card-sub" id="contextSub">--</div>
+          <div class="bar"><span id="contextBar"></span></div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="card-label">会话 Token</span>
+            <span class="card-mark" aria-hidden="true">∑</span>
+          </div>
+          <div class="card-value" id="tokensValue">--</div>
+          <div class="card-sub" id="tokensSub">--</div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="card-label">缓存命中</span>
+            <span class="card-mark" aria-hidden="true">◎</span>
+          </div>
+          <div class="card-value" id="cacheValue">--</div>
+          <div class="card-sub" id="cacheSub">--</div>
+          <div class="bar"><span id="cacheBar"></span></div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="card-label">速度</span>
+            <span class="card-mark" aria-hidden="true">↯</span>
+          </div>
+          <div class="card-value" id="speedValue">--</div>
+          <div class="card-sub" id="speedSub">等待数据</div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="card-label">额度</span>
+            <span class="card-mark" aria-hidden="true">◷</span>
+          </div>
+          <div class="card-value" id="quotaValue">--</div>
+          <div class="card-sub" id="quotaSub">当前会话未返回额度信息</div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="card-label">轮次 / 步骤</span>
+            <span class="card-mark" aria-hidden="true">≡</span>
+          </div>
+          <div class="card-value" id="turnValue">--</div>
+          <div class="card-sub" id="turnSub">--</div>
+        </article>
+      </section>
+
+      <div class="message" id="message" hidden></div>
+
+      <footer class="footer">
+        <span id="updatedAt">等待数据</span>
+        <span class="hint">TPS 为端到端近似值，包含工具调用等待时间</span>
+      </footer>
+    </main>
+
+    <script>
+      /*
+       * MCP Apps 桥接说明：
+       * 1. 面板运行在桌面 App 的沙箱 iframe 中，通过 window.parent.postMessage
+       *    与宿主交换 JSON-RPC 消息。
+       * 2. 初始化时依次尝试新版协议，兼容不同版本的 Codex 桌面 App。
+       * 3. 初始化完成后，面板每秒调用一次本地 MCP 服务读取会话统计。
+       */
+
+      const PROTOCOL_VERSIONS = ["2026-01-26", "2025-11-21", "2025-06-18"];
+      const REQUEST_TIMEOUT_MS = 8000;
+      const REFRESH_INTERVAL_MS = 1000;
+
+      /** 等待宿主响应的请求表：key 为 JSON-RPC 请求 ID。 */
+      const pendingRequests = new Map();
+      let nextRequestId = 1;
+      let selectedThreadId = "";
+      let refreshInFlight = false;
+      let hostReady = false;
+
+      /** 按 ID 获取 DOM 元素，减少重复查询。 */
+      function byId(elementId) {
+        return document.getElementById(elementId);
+      }
+
+      /** 向父窗口发送一条 JSON-RPC 消息。 */
+      function sendMessage(message) {
+        window.parent.postMessage(message, "*");
+      }
+
+      /** 发送 JSON-RPC 请求并等待宿主返回。 */
+      function request(method, params, timeoutMs = REQUEST_TIMEOUT_MS) {
+        const requestId = nextRequestId++;
+        return new Promise((resolve, reject) => {
+          const timer = window.setTimeout(() => {
+            pendingRequests.delete(requestId);
+            reject(new Error(`请求超时：${method}`));
+          }, timeoutMs);
+          pendingRequests.set(requestId, { resolve, reject, timer });
+          sendMessage({ jsonrpc: "2.0", id: requestId, method, params });
+        });
+      }
+
+      /** 发送不需要响应的 JSON-RPC 通知。 */
+      function notify(method, params) {
+        sendMessage({ jsonrpc: "2.0", method, params });
+      }
+
+      /** 处理宿主返回的消息，包括请求响应和状态通知。 */
+      function handleHostMessage(event) {
+        if (event.source !== window.parent) {
+          return;
+        }
+        const rawMessage = event.data;
+        const message =
+          rawMessage && rawMessage.jsonrpc === "2.0"
+            ? rawMessage
+            : rawMessage?.message?.jsonrpc === "2.0"
+              ? rawMessage.message
+              : null;
+        if (!message) {
+          return;
+        }
+
+        if (message.id !== undefined && pendingRequests.has(message.id)) {
+          const pending = pendingRequests.get(message.id);
+          pendingRequests.delete(message.id);
+          window.clearTimeout(pending.timer);
+          if (message.error) {
+            pending.reject(new Error(message.error.message || "宿主返回错误"));
+          } else {
+            pending.resolve(message.result);
+          }
+          return;
+        }
+
+        if (message.method === "ui/notifications/host-context-changed") {
+          applyHostContext(message.params || {});
+          return;
+        }
+
+        if (message.method === "ui/notifications/tool-result") {
+          const data = extractStructuredContent(message.params || {});
+          if (data && data.ok) {
+            renderMetrics(data);
+          }
+        }
+      }
+
+      /** 应用宿主主题与 CSS 变量，使面板融入 Codex 桌面 App。 */
+      function applyHostContext(context) {
+        if (!context || typeof context !== "object") {
+          return;
+        }
+        const theme = context.theme || context.colorScheme;
+        if (theme === "dark" || theme === "light") {
+          document.documentElement.dataset.theme = theme;
+        }
+        const variables = context.styles?.variables || context.styleVariables || {};
+        for (const [name, value] of Object.entries(variables)) {
+          if (name.startsWith("--") && typeof value === "string") {
+            document.documentElement.style.setProperty(name, value);
+          }
+        }
+      }
+
+      /** 完成 MCP Apps 初始化握手；不同宿主版本协议号可能不同。 */
+      async function initializeHost() {
+        let lastError = null;
+        for (const protocolVersion of PROTOCOL_VERSIONS) {
+          try {
+            const result = await request(
+              "ui/initialize",
+              {
+                appInfo: { name: "codex-metrics", version: "1.0.0" },
+                appCapabilities: { tools: { listChanged: false } },
+                protocolVersion,
+              },
+              2500,
+            );
+            applyHostContext(result?.hostContext || {});
+            notify("ui/notifications/initialized", {});
+            hostReady = true;
+            return result;
+          } catch (error) {
+            lastError = error;
+          }
+        }
+        throw lastError || new Error("MCP Apps 初始化失败");
+      }
+
+      /** 调用本 MCP 服务暴露的工具。 */
+      async function callServerTool(name, args = {}) {
+        const result = await request("tools/call", { name, arguments: args });
+        if (result?.isError) {
+          const text = result?.content?.find?.((item) => item.type === "text")?.text;
+          throw new Error(text || `${name} 调用失败`);
+        }
+        return result;
+      }
+
+      /** 从工具结果中提取结构化指标。 */
+      function extractStructuredContent(result) {
+        if (!result || typeof result !== "object") {
+          return null;
+        }
+        if (result.structuredContent && typeof result.structuredContent === "object") {
+          return result.structuredContent;
+        }
+        if (result.ok !== undefined) {
+          return result;
+        }
+        const text = result.content?.find?.((item) => item.type === "text")?.text;
+        if (!text) {
+          return null;
+        }
+        try {
+          return JSON.parse(text);
+        } catch {
+          return null;
+        }
+      }
+
+      /** 格式化 token 数量，保持卡片宽度稳定。 */
+      function formatTokens(value) {
+        if (value === null || value === undefined) {
+          return "--";
+        }
+        const number = Number(value);
+        if (!Number.isFinite(number)) {
+          return "--";
+        }
+        if (Math.abs(number) >= 1_000_000_000) {
+          return `${(number / 1_000_000_000).toFixed(2)}B`;
+        }
+        if (Math.abs(number) >= 1_000_000) {
+          return `${(number / 1_000_000).toFixed(2)}M`;
+        }
+        if (Math.abs(number) >= 1_000) {
+          return `${(number / 1_000).toFixed(1)}K`;
+        }
+        return Math.round(number).toString();
+      }
+
+      /** 格式化百分比；空值显示 --。 */
+      function formatPercent(value) {
+        if (value === null || value === undefined) {
+          return "--";
+        }
+        const number = Number(value);
+        if (!Number.isFinite(number)) {
+          return "--";
+        }
+        return `${number.toFixed(1)}%`;
+      }
+
+      /** 把百分比限制在 0 到 100 之间，避免进度条越界。 */
+      function clampPercent(value) {
+        if (!Number.isFinite(Number(value))) {
+          return 0;
+        }
+        return Math.min(100, Math.max(0, Number(value)));
+      }
+
+      /** 根据指标含义设置颜色等级。 */
+      function setTone(element, level) {
+        element.classList.remove("good", "warn", "bad");
+        if (level) {
+          element.classList.add(level);
+        }
+      }
+
+      /** 按“越高越差”的语义为上下文使用率着色。 */
+      function contextTone(percent) {
+        if (!Number.isFinite(Number(percent))) {
+          return "";
+        }
+        if (percent >= 85) {
+          return "bad";
+        }
+        if (percent >= 65) {
+          return "warn";
+        }
+        return "good";
+      }
+
+      /** 按“越高越好”的语义为缓存命中率着色。 */
+      function cacheTone(percent) {
+        if (!Number.isFinite(Number(percent))) {
+          return "";
+        }
+        if (percent < 30) {
+          return "bad";
+        }
+        if (percent < 60) {
+          return "warn";
+        }
+        return "good";
+      }
+
+      /** 按“剩余越低越危险”的语义为额度着色。 */
+      function quotaTone(remainingPercent) {
+        if (!Number.isFinite(Number(remainingPercent))) {
+          return "";
+        }
+        if (remainingPercent < 10) {
+          return "bad";
+        }
+        if (remainingPercent < 30) {
+          return "warn";
+        }
+        return "good";
+      }
+
+      /** 设置进度条宽度和颜色。 */
+      function setBar(barId, percent, tone) {
+        const bar = byId(barId);
+        bar.style.width = `${clampPercent(percent)}%`;
+        setTone(bar, tone);
+      }
+
+      /** 把额度窗口分钟数转换为易读中文。 */
+      function formatWindow(minutes) {
+        const value = Number(minutes);
+        if (!Number.isFinite(value) || value <= 0) {
+          return "额度";
+        }
+        if (value === 300) {
+          return "5 小时";
+        }
+        if (value === 10080) {
+          return "每周";
+        }
+        if (value >= 1440 && value % 1440 === 0) {
+          return `${value / 1440} 天`;
+        }
+        if (value >= 60 && value % 60 === 0) {
+          return `${value / 60} 小时`;
+        }
+        return `${value} 分钟`;
+      }
+
+      /** 格式化额度重置时间，只显示当天时间避免信息过载。 */
+      function formatResetTime(resetsAt) {
+        if (resetsAt === null || resetsAt === undefined) {
+          return "";
+        }
+        const numeric = Number(resetsAt);
+        if (!Number.isFinite(numeric) || numeric <= 0) {
+          return "";
+        }
+        const milliseconds = numeric > 1e12 ? numeric : numeric * 1000;
+        const date = new Date(milliseconds);
+        if (Number.isNaN(date.getTime())) {
+          return "";
+        }
+        return ` · ${date.toLocaleTimeString("zh-CN", {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        })} 重置`;
+      }
+
+      /** 根据剩余百分比计算并渲染额度卡片。 */
+      function renderQuota(quota) {
+        const primary = quota?.primary;
+        const secondary = quota?.secondary;
+        const primaryUsed = Number(primary?.used_percent);
+        const secondaryUsed = Number(secondary?.used_percent);
+        const hasPrimary = primary && Number.isFinite(primaryUsed);
+        const hasSecondary = secondary && Number.isFinite(secondaryUsed);
+
+        if (!hasPrimary && !hasSecondary) {
+          byId("quotaValue").textContent = "--";
+          setTone(byId("quotaValue"), "");
+          byId("quotaSub").textContent = "当前会话未返回额度信息";
+          return;
+        }
+
+        if (hasPrimary) {
+          const remaining = Math.max(0, 100 - primaryUsed);
+          byId("quotaValue").textContent = `${remaining.toFixed(0)}%`;
+          setTone(byId("quotaValue"), quotaTone(remaining));
+          const windowLabel = formatWindow(primary.window_minutes);
+          const resetLabel = formatResetTime(primary.resets_at);
+          const secondaryText = hasSecondary
+            ? ` · ${formatWindow(secondary.window_minutes)} ${Math.max(
+                0,
+                100 - secondaryUsed,
+              ).toFixed(0)}%`
+            : "";
+          byId("quotaSub").textContent = `${windowLabel}剩余${resetLabel}${secondaryText}`;
+          return;
+        }
+
+        const remaining = Math.max(0, 100 - secondaryUsed);
+        byId("quotaValue").textContent = `${remaining.toFixed(0)}%`;
+        setTone(byId("quotaValue"), quotaTone(remaining));
+        byId("quotaSub").textContent = `${formatWindow(
+          secondary.window_minutes,
+        )}剩余${formatResetTime(secondary.resets_at)}`;
+      }
+
+      /** 渲染一次完整指标快照。 */
+      function renderMetrics(metrics) {
+        const statusDot = byId("statusDot");
+        statusDot.className = `status-dot ${metrics.status === "working" ? "working" : "idle"}`;
+        byId("statusText").textContent = metrics.status === "working" ? "工作中" : "空闲";
+        byId("modelName").textContent = metrics.model || "--";
+        byId("threadName").textContent =
+          metrics.thread_title || (selectedThreadId ? selectedThreadId : "自动跟随最新会话");
+
+        const context = metrics.context || {};
+        const contextPercent = context.used_percent;
+        byId("contextValue").textContent = formatPercent(contextPercent);
+        setTone(byId("contextValue"), contextTone(contextPercent));
+        byId("contextSub").textContent = `${formatTokens(context.used_tokens)} / ${formatTokens(
+          context.window_size,
+        )}`;
+        setBar("contextBar", contextPercent, contextTone(contextPercent));
+
+        const tokens = metrics.tokens || {};
+        byId("tokensValue").textContent = formatTokens(tokens.total);
+        byId("tokensSub").textContent = `入 ${formatTokens(tokens.input)} · 出 ${formatTokens(
+          tokens.output,
+        )}`;
+
+        const cachePercent = metrics.cache_hit_percent;
+        byId("cacheValue").textContent = formatPercent(cachePercent);
+        setTone(byId("cacheValue"), cacheTone(cachePercent));
+        byId("cacheSub").textContent = `缓存 ${formatTokens(
+          tokens.cached_input,
+        )} / 输入 ${formatTokens(tokens.input)}`;
+        setBar("cacheBar", cachePercent, cacheTone(cachePercent));
+
+        const tps = metrics.tps;
+        if (tps !== null && tps !== undefined && Number.isFinite(Number(tps))) {
+          byId("speedValue").textContent = `≈ ${Number(tps).toFixed(1)} tok/s`;
+        } else {
+          byId("speedValue").textContent = "--";
+        }
+        if (metrics.ttft_ms !== null && metrics.ttft_ms !== undefined) {
+          byId("speedSub").textContent = `TTFT ${(Number(metrics.ttft_ms) / 1000).toFixed(
+            1,
+          )}s · 上一轮端到端`;
+        } else if (metrics.tps_mode === "live") {
+          byId("speedSub").textContent = "当前轮端到端平均";
+        } else {
+          byId("speedSub").textContent = "暂无速度数据";
+        }
+
+        renderQuota(metrics.quota || {});
+
+        byId("turnValue").textContent = `${Number(metrics.turn_count || 0)} 轮`;
+        byId("turnSub").textContent = `当前 ${Number(metrics.step_count || 0)} 步`;
+
+        const updatedAt = Number(metrics.updated_at_ms);
+        if (Number.isFinite(updatedAt) && updatedAt > 0) {
+          byId("updatedAt").textContent = `更新于 ${new Date(updatedAt).toLocaleTimeString(
+            "zh-CN",
+            {
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+              hour12: false,
+            },
+          )}`;
+        }
+        hideMessage();
+      }
+
+      /** 显示错误或提示信息。 */
+      function showMessage(text, isError = false) {
+        const message = byId("message");
+        message.textContent = text;
+        message.hidden = false;
+        message.classList.toggle("error", isError);
+      }
+
+      /** 隐藏提示信息。 */
+      function hideMessage() {
+        const message = byId("message");
+        message.hidden = true;
+        message.textContent = "";
+        message.classList.remove("error");
+      }
+
+      /** 加载最近会话并填充下拉选择器。 */
+      async function loadThreads() {
+        const result = await callServerTool("list_codex_threads", { limit: 30 });
+        const data = extractStructuredContent(result);
+        const threads = Array.isArray(data?.threads) ? data.threads : [];
+        const select = byId("threadSelect");
+        select.innerHTML = "";
+        const autoOption = document.createElement("option");
+        autoOption.value = "";
+        autoOption.textContent = "自动跟随最新会话";
+        select.appendChild(autoOption);
+
+        for (const thread of threads) {
+          const option = document.createElement("option");
+          option.value = thread.thread_id;
+          option.textContent = thread.title || thread.thread_id;
+          option.title = thread.title || thread.thread_id;
+          select.appendChild(option);
+        }
+
+        if (selectedThreadId && !threads.some((thread) => thread.thread_id === selectedThreadId)) {
+          selectedThreadId = "";
+        }
+        select.value = selectedThreadId;
+      }
+
+      /** 请求一次最新指标并更新界面。 */
+      async function refreshMetrics() {
+        if (refreshInFlight || !hostReady) {
+          return;
+        }
+        refreshInFlight = true;
+        try {
+          const args = selectedThreadId ? { threadId: selectedThreadId } : {};
+          const result = await callServerTool("get_codex_metrics", args);
+          const metrics = extractStructuredContent(result);
+          if (metrics?.ok) {
+            renderMetrics(metrics);
+          } else {
+            showMessage(metrics?.error || "暂无可展示的会话数据。", true);
+          }
+        } catch (error) {
+          byId("statusDot").className = "status-dot error";
+          byId("statusText").textContent = "连接异常";
+          showMessage(`读取指标失败：${error.message || String(error)}`, true);
+        } finally {
+          refreshInFlight = false;
+        }
+      }
+
+      /** 启动面板：完成握手、加载会话、开始轮询。 */
+      async function boot() {
+        window.addEventListener("message", handleHostMessage);
+        try {
+          await initializeHost();
+          byId("statusText").textContent = "已连接";
+          await loadThreads();
+          await refreshMetrics();
+          window.setInterval(() => {
+            if (!document.hidden) {
+              refreshMetrics();
+            }
+          }, REFRESH_INTERVAL_MS);
+        } catch (error) {
+          byId("statusDot").className = "status-dot error";
+          byId("statusText").textContent = "未连接";
+          showMessage(
+            "请在 Codex 桌面 App 中打开此面板；独立浏览器无法访问 MCP 宿主通道。",
+            true,
+          );
+        }
+      }
+
+      byId("threadSelect").addEventListener("change", (event) => {
+        selectedThreadId = event.target.value;
+        refreshMetrics();
+      });
+
+      boot();
+    </script>
+  </body>
+</html>
